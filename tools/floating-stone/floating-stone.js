@@ -633,10 +633,18 @@ document.querySelector('#solve').onclick=async()=>{
   done.className='board-done';
   done.textContent='Complete Carving';
   done.addEventListener('click',()=>{
-    const current=TYPES.map((t,i)=>clampQty(document.querySelector('#q'+i).value));
-    const next=current.map((q,i)=>Math.max(0,q-sol.used[i]));
+    // Use the exact inventory snapshot that produced this solve result.
+    // This prevents the completion action from drifting out of sync with
+    // the board's displayed piece list.
+    const next=inv.map((q,i)=>{
+      const used=sol.used[i]||0;
+      return Math.max(0,q-used);
+    });
+
     setInputs(next);
     clearSolvedDisplay(`Board ${bi+1} completed. Inventory updated.`);
+
+    // Re-solve only after the updated inventory has been written and saved.
     setTimeout(()=>document.querySelector('#solve').click(),0);
   });
 
