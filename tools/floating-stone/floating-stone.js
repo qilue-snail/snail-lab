@@ -375,6 +375,51 @@ function reshapePriorityLabel(delta){
 }
 
 
+
+function ensureCombineRecommendationUI(){
+  const card=document.querySelector('#combineCard');
+  if(!card) return null;
+
+  // Backward compatibility: older index.html versions used the three-box
+  // combine summary instead of the simplified recommendation block.
+  let title=document.querySelector('#combineRecommendationTitle');
+  let reason=document.querySelector('#combineRecommendationReason');
+
+  if(!title || !reason){
+    const oldSummary=card.querySelector('.combine-summary');
+    if(oldSummary) oldSummary.hidden=true;
+
+    let box=card.querySelector('.combine-recommendation');
+    if(!box){
+      box=document.createElement('div');
+      box.className='combine-recommendation';
+
+      title=document.createElement('strong');
+      title.id='combineRecommendationTitle';
+
+      reason=document.createElement('div');
+      reason.id='combineRecommendationReason';
+
+      box.append(title,reason);
+
+      const cardTitle=card.querySelector(':scope > strong');
+      if(cardTitle && cardTitle.nextSibling){
+        card.insertBefore(box,cardTitle.nextSibling);
+      }else{
+        card.prepend(box);
+      }
+    }else{
+      title=box.querySelector('#combineRecommendationTitle');
+      reason=box.querySelector('#combineRecommendationReason');
+    }
+  }
+
+  const heading=card.querySelector('.advisor-heading');
+  if(heading) heading.textContent='Your combine options';
+
+  return {card,title,reason};
+}
+
 function combineDecision(candidate){
   if(candidate.safePairs<=0){
     return {label:'HOLD',reason:'These stones are used by the current carving plan.'};
@@ -392,7 +437,12 @@ function combineDecision(candidate){
 }
 
 function renderCombineAdvisor(inv,ans){
-  const card=document.querySelector('#combineCard');
+  const ui=ensureCombineRecommendationUI();
+  if(!ui) return;
+
+  const {card,title,reason}=ui;
+  card.hidden=false;
+
   const rem=ans.rem;
 
   const allCandidates=TYPES.map((t,i)=>{
@@ -419,8 +469,6 @@ function renderCombineAdvisor(inv,ans){
   );
 
   const best=allCandidates[0] || null;
-  const title=document.querySelector('#combineRecommendationTitle');
-  const reason=document.querySelector('#combineRecommendationReason');
 
   if(!best){
     title.textContent='No combine recommended';
@@ -499,9 +547,16 @@ function renderCombineAdvisor(inv,ans){
   });
 
   function refreshCombineOutcomes(){
-    const from=Number(source.value);
+    const raw=source.value;
     const result=document.querySelector('#combineResult');
     result.innerHTML='';
+
+    if(raw===''){
+      document.querySelector('#applyActualCombine').disabled=true;
+      return;
+    }
+
+    const from=Number(raw);
 
     if(!Number.isInteger(from)){
       document.querySelector('#applyActualCombine').disabled=true;
@@ -526,7 +581,6 @@ function renderCombineAdvisor(inv,ans){
 
   document.querySelector('#combineActualResult').textContent='';
   document.querySelector('#applyActualCombine').disabled=allCandidates.length===0;
-  card.hidden=false;
 }
 
 function renderReshapeAdvisor(inv,ans){
@@ -1063,5 +1117,23 @@ document.querySelector('#solve').onclick=async()=>{
 });
 renderInventoryLike(document.querySelector('#leftoverPieces'),ans.rem,true);
 document.querySelector('#leftoverCard').hidden=false;
-renderCombineAdvisor(inv,ans);
-renderReshapeAdvisor(inv,ans)};
+
+try{
+  renderCombineAdvisor(inv,ans);
+}catch(error){
+  console.error('Combine Advisor failed to render:',error);
+
+  const ui=ensureCombineRecommendationUI();
+  if(ui){
+    ui.card.hidden=false;
+    ui.title.textContent='Combine Advisor unavailable';
+    ui.reason.textContent='The carving plan is still valid. Refresh after updating the Floating Stone files.';
+  }
+}
+
+try{
+  renderReshapeAdvisor(inv,ans);
+}catch(error){
+  console.error('Reshape Advisor failed to render:',error);
+}
+};
