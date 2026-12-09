@@ -470,3 +470,19 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+.recommendation-note {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.recommendation-note strong {
+  color: var(--ink);
+}

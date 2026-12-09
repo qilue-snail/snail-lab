@@ -30,6 +30,7 @@
               <label class="mode-control">
                 <span>Mode</span>
                 <select id="solveMode">
+                  <option value="recommended" selected>Recommended — Auto</option>
                   <option value="max">Max Boards</option>
                   <option value="efficiency">Efficiency — Fewest Pieces</option>
                 </select>
@@ -124,6 +125,7 @@
 
             <section id="out" class="output-wrap" hidden>
               <div id="summary" class="result-summary summary"></div>
+            <div id="recommendationNote" class="recommendation-note" hidden></div>
               <div id="results" class="results"></div>
             </section>
           </div>

@@ -53,7 +53,7 @@ TYPES.forEach((t,ti)=>{t.rots=rotations(t.c);t.area=t.c.length;t.placements=[];f
 const byCell=Array.from({length:boardCells.length},()=>[]);TYPES.forEach((t,ti)=>t.placements.forEach(p=>p.inds.forEach(i=>byCell[i].push(p))));
 function drawMini(el,c,color){let n=norm(c),w=Math.max(...n.map(p=>p[0]))+1,h=Math.max(...n.map(p=>p[1]))+1;el.style.gridTemplateColumns=`repeat(${w},13px)`;el.style.gridTemplateRows=`repeat(${h},13px)`;el.style.setProperty('--piece-color',color||'#89cfd8');let set=new Set(n.map(p=>p.join(',')));for(let y=0;y<h;y++)for(let x=0;x<w;x++){let d=document.createElement('span');d.className=set.has(x+','+y)?'sq':'sq empty';el.appendChild(d)}}
 const STORAGE_KEY='snailLabFloatingStoneInventoryV1';
-const MODE_KEY='snailLabFloatingStoneModeV1';
+const MODE_KEY='snailLabFloatingStoneModeV2';
 
 function clampQty(value){
   return Math.max(0,Math.min(99,Math.floor(Number(value)||0)));
@@ -227,13 +227,17 @@ renderInputs();
 const solveMode=document.querySelector('#solveMode');
 try{
   const savedMode=localStorage.getItem(MODE_KEY);
-  if(savedMode==='efficiency' || savedMode==='max') solveMode.value=savedMode;
+  if(savedMode==='recommended' || savedMode==='efficiency' || savedMode==='max') solveMode.value=savedMode;
 }catch{}
 
 function updateSolveModeUI(){
-  const efficiency=solveMode.value==='efficiency';
+  const mode=solveMode.value;
   document.querySelector('#solve').textContent=
-    efficiency ? 'Solve efficient boards' : 'Solve maximum boards';
+    mode==='recommended'
+      ? 'Solve recommended plan'
+      : mode==='efficiency'
+        ? 'Solve efficient boards'
+        : 'Solve maximum boards';
 }
 
 solveMode.addEventListener('change',()=>{
@@ -256,6 +260,11 @@ function clearSolvedDisplay(message=''){
   document.querySelector('#status').textContent=message;
   document.querySelector('#out').hidden=true;
   document.querySelector('#results').innerHTML='';
+  const recommendationNote=document.querySelector('#recommendationNote');
+  if(recommendationNote){
+    recommendationNote.hidden=true;
+    recommendationNote.innerHTML='';
+  }
   document.querySelector('#leftoverCard').hidden=true;
   document.querySelector('#leftoverPieces').innerHTML='';
   document.querySelector('#reshapeCard').hidden=true;
@@ -571,6 +580,73 @@ async function solveEfficiency(inv){
 // Global strategy: try k boards from the area upper bound down. For each k, repeatedly search boards while reserving enough area for the remainder; randomized scarcity weights diversify attempts. This is exact for each board and aggressively searches the global inventory.
 async function solveAll(inv){let total=inv.reduce((s,q,i)=>s+q*TYPES[i].area,0),upper=Math.floor(total/boardCells.length);let best=null;for(let k=upper;k>=1;k--){for(let attempt=0;attempt<90;attempt++){let rem=[...inv],boards=[],ok=true;for(let b=0;b<k;b++){let remainingBoards=k-b-1;let allowance=rem.map((q,i)=>{let reserve=Math.max(0,Math.ceil((remainingBoards/k)*inv[i]*(.55+Math.random()*.25)));return Math.max(0,q-reserve)}); // loosen if too little area
 let ar=allowance.reduce((s,q,i)=>s+q*TYPES[i].area,0);if(ar<boardCells.length)allowance=[...rem];let sol;try{sol=tileOne(allowance,performance.now()+250)}catch(e){sol=null}if(!sol){try{sol=tileOne(rem,performance.now()+500)}catch(e){sol=null}}if(!sol){ok=false;break}boards.push(sol);sol.used.forEach((u,i)=>rem[i]-=u)}if(ok){let pieces=boards.reduce((s,x)=>s+x.used.reduce((a,b)=>a+b,0),0);if(!best||k>best.k||(k===best.k&&pieces<best.pieces))best={k,boards,rem,pieces};if(best.k===upper && attempt>20)break}await new Promise(r=>setTimeout(r,0))}if(best&&best.k===k)return best}return best}
+
+function planAveragePieces(ans){
+  return ans && ans.k ? ans.pieces/ans.k : Infinity;
+}
+
+function chooseRecommendedPlan(maxAns,effAns){
+  if(!maxAns && !effAns) return null;
+
+  if(!maxAns){
+    return {
+      ans:effAns,
+      strategy:'efficiency',
+      reason:'Efficiency is the only complete plan found.'
+    };
+  }
+
+  if(!effAns){
+    return {
+      ans:maxAns,
+      strategy:'max',
+      reason:'Max Boards is the only complete plan found.'
+    };
+  }
+
+  const maxAvg=planAveragePieces(maxAns);
+  const effAvg=planAveragePieces(effAns);
+  const boardGain=maxAns.k-effAns.k;
+  const savings=Math.max(0,maxAvg-effAvg);
+  const savingsPct=maxAvg>0 ? savings/maxAvg : 0;
+
+  // If both approaches make the same number of boards, there is no reason
+  // to spend more physical stones: take the more efficient plan.
+  if(boardGain<=0){
+    if(effAvg<maxAvg-0.01){
+      return {
+        ans:effAns,
+        strategy:'efficiency',
+        reason:`Both plans make ${effAns.k} board${effAns.k===1?'':'s'}, and Efficiency uses ${savings.toFixed(1)} fewer pieces per board on average.`
+      };
+    }
+
+    return {
+      ans:maxAns,
+      strategy:'max',
+      reason:`Both plans make ${maxAns.k} board${maxAns.k===1?'':'s'} with essentially the same piece efficiency.`
+    };
+  }
+
+  // The user's stated preference is that a large efficiency gap such as
+  // 10 pieces versus 13 can be worth saving up instead of forcing the extra
+  // immediate board. Treat a 20%+ per-board savings as significant when
+  // Max Boards is only ahead by one board.
+  if(boardGain===1 && savingsPct>=0.20){
+    return {
+      ans:effAns,
+      strategy:'efficiency',
+      reason:`Efficiency saves about ${(savingsPct*100).toFixed(0)}% of the pieces per board (${effAvg.toFixed(1)} vs ${maxAvg.toFixed(1)} avg), while Max Boards only adds one immediate board.`
+    };
+  }
+
+  return {
+    ans:maxAns,
+    strategy:'max',
+    reason:`Max Boards produces ${boardGain} more complete board${boardGain===1?'':'s'} now, and the efficiency savings are not large enough to outweigh that.`
+  };
+}
+
 document.querySelector('#solve').onclick=async()=>{
   let btn=document.querySelector('#solve'),
       st=document.querySelector('#status');
@@ -582,15 +658,25 @@ document.querySelector('#solve').onclick=async()=>{
   let area=inv.reduce((s,q,i)=>s+q*TYPES[i].area,0);
   const mode=solveMode.value;
 
-  if(mode==='efficiency'){
+  let ans=null;
+  let recommendation=null;
+  let maxAns=null;
+  let efficiencyAns=null;
+
+  if(mode==='recommended'){
+    st.textContent='Comparing Max Boards and Efficiency…';
+
+    maxAns=await solveAll(inv);
+    efficiencyAns=await solveEfficiency(inv);
+    recommendation=chooseRecommendedPlan(maxAns,efficiencyAns);
+    ans=recommendation ? recommendation.ans : null;
+  }else if(mode==='efficiency'){
     st.textContent='Finding the fewest-piece board, then repeating with the remaining inventory…';
+    ans=await solveEfficiency(inv);
   }else{
     st.textContent=`Searching… ${area} total squares, theoretical maximum ${Math.floor(area/boardCells.length)} boards.`;
+    ans=await solveAll(inv);
   }
-
-  let ans=mode==='efficiency'
-    ? await solveEfficiency(inv)
-    : await solveAll(inv);
 
   btn.disabled=false;
 
@@ -602,10 +688,36 @@ document.querySelector('#solve').onclick=async()=>{
   st.textContent='Finished.';
   document.querySelector('#out').hidden=false;
 
-  document.querySelector('#summary').textContent=
-    mode==='efficiency'
-      ? `Efficiency plan: ${ans.k} complete board${ans.k===1?'':'s'} • ${ans.pieces} pieces used • ${ans.averagePieces.toFixed(1)} avg pieces/board`
-      : `Maximum found: ${ans.k} complete board${ans.k===1?'':'s'} • ${ans.pieces} pieces used`;
+  const summary=document.querySelector('#summary');
+  const recommendationNote=document.querySelector('#recommendationNote');
+
+  if(mode==='recommended'){
+    const chosenAvg=planAveragePieces(ans);
+    const label=recommendation.strategy==='efficiency' ? 'Efficiency' : 'Max Boards';
+
+    summary.textContent=
+      `Recommended: ${label} • ${ans.k} complete board${ans.k===1?'':'s'} • ${chosenAvg.toFixed(1)} avg pieces/board`;
+
+    const maxText=maxAns
+      ? `Max Boards: ${maxAns.k} board${maxAns.k===1?'':'s'}, ${planAveragePieces(maxAns).toFixed(1)} avg pieces/board`
+      : 'Max Boards: no complete plan found';
+
+    const effText=efficiencyAns
+      ? `Efficiency: ${efficiencyAns.k} board${efficiencyAns.k===1?'':'s'}, ${planAveragePieces(efficiencyAns).toFixed(1)} avg pieces/board`
+      : 'Efficiency: no complete plan found';
+
+    recommendationNote.innerHTML=
+      `<strong>${recommendation.reason}</strong><br>${maxText} • ${effText}`;
+    recommendationNote.hidden=false;
+  }else{
+    recommendationNote.hidden=true;
+    recommendationNote.innerHTML='';
+
+    summary.textContent=
+      mode==='efficiency'
+        ? `Efficiency plan: ${ans.k} complete board${ans.k===1?'':'s'} • ${ans.pieces} pieces used • ${ans.averagePieces.toFixed(1)} avg pieces/board`
+        : `Maximum found: ${ans.k} complete board${ans.k===1?'':'s'} • ${ans.pieces} pieces used`;
+  }
 
   let rr=document.querySelector('#results');
   rr.innerHTML='';
