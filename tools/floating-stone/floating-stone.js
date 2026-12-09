@@ -253,6 +253,85 @@ document.querySelector('#reset').onclick=()=>{setInputs(TYPES.map(()=>0));clearS
 const BOARD_AREA=boardCells.length;
 const MAX_PIECE_AREA=Math.max(...TYPES.map(t=>t.area));
 const EXPECTED_RESHAPE_AREA=DROP_PROBS.reduce((s,p,i)=>s+p*TYPES[i].area,0);
+
+const TYPE_INDEX=Object.fromEntries(TYPES.map((t,i)=>[t.id,i]));
+
+const COMBINE_RULES={
+  I1:[
+    {to:'I2',p:1}
+  ],
+  I2:[
+    {to:'I3',p:.5},
+    {to:'L3',p:.5}
+  ],
+  I3:[
+    {to:'O4',p:.2},
+    {to:'T4',p:.2},
+    {to:'L4',p:.2},
+    {to:'I4',p:.2},
+    {to:'S4',p:.2}
+  ],
+  L3:[
+    {to:'O4',p:.2},
+    {to:'T4',p:.2},
+    {to:'L4',p:.2},
+    {to:'I4',p:.2},
+    {to:'S4',p:.2}
+  ],
+  O4:[
+    {to:'L5',p:1/6},{to:'P5',p:1/6},{to:'X5',p:1/6},
+    {to:'U4',p:1/6},{to:'T5',p:1/6},{to:'Z5',p:1/6}
+  ],
+  T4:[
+    {to:'L5',p:1/6},{to:'P5',p:1/6},{to:'X5',p:1/6},
+    {to:'U4',p:1/6},{to:'T5',p:1/6},{to:'Z5',p:1/6}
+  ],
+  L4:[
+    {to:'L5',p:1/6},{to:'P5',p:1/6},{to:'X5',p:1/6},
+    {to:'U4',p:1/6},{to:'T5',p:1/6},{to:'Z5',p:1/6}
+  ],
+  I4:[
+    {to:'L5',p:1/6},{to:'P5',p:1/6},{to:'X5',p:1/6},
+    {to:'U4',p:1/6},{to:'T5',p:1/6},{to:'Z5',p:1/6}
+  ],
+  S4:[
+    {to:'L5',p:1/6},{to:'P5',p:1/6},{to:'X5',p:1/6},
+    {to:'U4',p:1/6},{to:'T5',p:1/6},{to:'Z5',p:1/6}
+  ]
+};
+
+function combineRuleFor(index){
+  return COMBINE_RULES[TYPES[index].id] || null;
+}
+
+function combineAreaLoss(index){
+  const rule=combineRuleFor(index);
+  if(!rule || !rule.length) return null;
+  const outArea=TYPES[TYPE_INDEX[rule[0].to]].area;
+  return TYPES[index].area*2-outArea;
+}
+
+function combineOutcomeText(index){
+  const rule=combineRuleFor(index);
+  if(!rule) return '';
+  return rule.map(r=>{
+    const pct=r.p===1/6 ? '16.67' : String(Math.round(r.p*100));
+    return `${pct}% ${TYPES[TYPE_INDEX[r.to]].name}`;
+  }).join(' • ');
+}
+
+function combinePotentialScore(rem){
+  let score=0;
+  rem.forEach((q,i)=>{
+    const loss=combineAreaLoss(i);
+    if(loss===null) return;
+    const pairs=Math.floor(q/2);
+    if(!pairs) return;
+    score += pairs*(4-loss);
+  });
+  return score;
+}
+
 let lastSolveState=null;
 
 
@@ -267,6 +346,9 @@ function clearSolvedDisplay(message=''){
   }
   document.querySelector('#leftoverCard').hidden=true;
   document.querySelector('#leftoverPieces').innerHTML='';
+  document.querySelector('#combineCard').hidden=true;
+  document.querySelector('#combinePriority').innerHTML='';
+  document.querySelector('#combineActualResult').textContent='';
   document.querySelector('#reshapeCard').hidden=true;
   document.querySelector('#reshapePriority').innerHTML='';
   document.querySelector('#reshapeActualResult').textContent='';
@@ -290,6 +372,141 @@ function reshapePriorityLabel(delta){
   if(delta>.25) return 'Good';
   if(delta>-.25) return 'Neutral';
   return 'Usually keep';
+}
+
+
+function renderCombineAdvisor(inv,ans){
+  const card=document.querySelector('#combineCard');
+  const rem=ans.rem;
+
+  const allCandidates=TYPES.map((t,i)=>{
+    const rule=combineRuleFor(i);
+    if(!rule) return null;
+
+    const totalPairs=Math.floor(inv[i]/2);
+    if(totalPairs===0) return null;
+
+    const safePairs=Math.floor(rem[i]/2);
+    const loss=combineAreaLoss(i);
+
+    return {
+      i,
+      totalPairs,
+      safePairs,
+      loss,
+      rule
+    };
+  }).filter(Boolean);
+
+  const safeCandidates=allCandidates
+    .filter(c=>c.safePairs>0)
+    .sort((a,b)=>a.loss-b.loss || b.safePairs-a.safePairs || a.i-b.i);
+
+  const safePairCount=safeCandidates.reduce((sum,c)=>sum+c.safePairs,0);
+  document.querySelector('#combineSafeSummary').textContent=
+    safePairCount ? `${safePairCount} pair${safePairCount===1?'':'s'}` : 'None';
+
+  const best=safeCandidates[0] || null;
+  document.querySelector('#combineBestSummary').textContent=
+    best ? TYPES[best.i].name : 'Hold';
+
+  document.querySelector('#combineCostSummary').textContent=
+    best ? (best.loss===0 ? '0 squares' : `−${best.loss} square${best.loss===1?'':'s'}`) : '—';
+
+  const priority=document.querySelector('#combinePriority');
+  priority.innerHTML='';
+
+  if(!safeCandidates.length){
+    const empty=document.createElement('div');
+    empty.className='fs-small';
+    empty.textContent='No identical pair is fully unused by the displayed boards.';
+    priority.appendChild(empty);
+  }else{
+    safeCandidates.forEach((c,rank)=>{
+      const row=document.createElement('div');
+      row.className='advisor-row';
+
+      const mini=document.createElement('div');
+      mini.className='advisor-mini';
+      drawMini(mini,TYPES[c.i].c,colors[c.i]);
+
+      const main=document.createElement('div');
+      main.className='advisor-main';
+
+      const name=document.createElement('div');
+      name.className='advisor-name';
+      name.textContent=`${TYPES[c.i].name} × ${c.safePairs*2}`;
+
+      const outcomes=document.createElement('div');
+      outcomes.className='advisor-outcomes';
+      outcomes.textContent=combineOutcomeText(c.i);
+
+      main.append(name,outcomes);
+
+      const rankEl=document.createElement('div');
+      rankEl.className='advisor-rank';
+      rankEl.textContent=
+        c.loss===0 ? 'No loss' :
+        c.loss===1 ? '−1 square' :
+        `−${c.loss} squares`;
+
+      row.append(mini,main,rankEl);
+      priority.appendChild(row);
+    });
+  }
+
+  const source=document.querySelector('#combineSource');
+  source.innerHTML='';
+
+  allCandidates
+    .sort((a,b)=>{
+      const aSafe=a.safePairs>0 ? 0 : 1;
+      const bSafe=b.safePairs>0 ? 0 : 1;
+      return aSafe-bSafe || a.loss-b.loss || b.totalPairs-a.totalPairs || a.i-b.i;
+    })
+    .forEach((c,rank)=>{
+      const o=document.createElement('option');
+      o.value=c.i;
+
+      const safety=c.safePairs>0
+        ? `${c.safePairs} safe pair${c.safePairs===1?'':'s'}`
+        : 'uses planned pieces';
+
+      o.textContent=
+        `${rank===0 && c.safePairs>0 ? 'Recommended: ' : ''}${TYPES[c.i].name} (${safety})`;
+
+      source.appendChild(o);
+    });
+
+  function refreshCombineOutcomes(){
+    const from=Number(source.value);
+    const result=document.querySelector('#combineResult');
+    result.innerHTML='';
+
+    if(!Number.isInteger(from)){
+      document.querySelector('#applyActualCombine').disabled=true;
+      return;
+    }
+
+    const rule=combineRuleFor(from) || [];
+    rule.forEach(r=>{
+      const to=TYPE_INDEX[r.to];
+      const o=document.createElement('option');
+      o.value=to;
+      const pct=r.p===1/6 ? '16.67' : String(Math.round(r.p*100));
+      o.textContent=`${TYPES[to].name} — ${pct}%`;
+      result.appendChild(o);
+    });
+
+    document.querySelector('#applyActualCombine').disabled=rule.length===0;
+  }
+
+  source.onchange=refreshCombineOutcomes;
+  refreshCombineOutcomes();
+
+  document.querySelector('#combineActualResult').textContent='';
+  document.querySelector('#applyActualCombine').disabled=allCandidates.length===0;
+  card.hidden=false;
 }
 
 function renderReshapeAdvisor(inv,ans){
@@ -380,6 +597,46 @@ function renderReshapeAdvisor(inv,ans){
   document.querySelector('#reshapeActualResult').textContent='';
   card.hidden=false;
 }
+
+
+document.querySelector('#applyActualCombine').addEventListener('click',()=>{
+  if(!lastSolveState) return;
+
+  const from=Number(document.querySelector('#combineSource').value);
+  const to=Number(document.querySelector('#combineResult').value);
+
+  if(!Number.isInteger(from) || !Number.isInteger(to)) return;
+
+  const rule=combineRuleFor(from);
+  if(!rule || !rule.some(r=>TYPE_INDEX[r.to]===to)){
+    document.querySelector('#combineActualResult').textContent=
+      'That result is not possible for this combine.';
+    return;
+  }
+
+  if(lastSolveState.inv[from]<2){
+    document.querySelector('#combineActualResult').textContent=
+      'You no longer have two of that stone.';
+    return;
+  }
+
+  const next=[...lastSolveState.inv];
+  next[from]-=2;
+  next[to]+=1;
+
+  setInputs(next);
+
+  const loss=TYPES[from].area*2-TYPES[to].area;
+  const lossText=loss===0
+    ? 'No square value lost.'
+    : `${loss} square${loss===1?'':'s'} of total stone area used in the combine.`;
+
+  const message=
+    `Combined: 2 × ${TYPES[from].name} → ${TYPES[to].name}. ${lossText}`;
+
+  clearSolvedDisplay(message);
+  window.scrollTo({top:0,behavior:'smooth'});
+});
 
 document.querySelector('#applyActualReshape').addEventListener('click',()=>{
   if(!lastSolveState)return;
@@ -609,6 +866,8 @@ function chooseRecommendedPlan(maxAns,effAns){
   const boardGain=maxAns.k-effAns.k;
   const savings=Math.max(0,maxAvg-effAvg);
   const savingsPct=maxAvg>0 ? savings/maxAvg : 0;
+  const maxCombine=combinePotentialScore(maxAns.rem);
+  const effCombine=combinePotentialScore(effAns.rem);
 
   // If both approaches make the same number of boards, there is no reason
   // to spend more physical stones: take the more efficient plan.
@@ -621,10 +880,18 @@ function chooseRecommendedPlan(maxAns,effAns){
       };
     }
 
+    if(effCombine>maxCombine){
+      return {
+        ans:effAns,
+        strategy:'efficiency',
+        reason:`Both plans make ${effAns.k} board${effAns.k===1?'':'s'} with similar piece efficiency, but Efficiency leaves more safe combine opportunities.`
+      };
+    }
+
     return {
       ans:maxAns,
       strategy:'max',
-      reason:`Both plans make ${maxAns.k} board${maxAns.k===1?'':'s'} with essentially the same piece efficiency.`
+      reason:`Both plans make ${maxAns.k} board${maxAns.k===1?'':'s'} with essentially the same piece efficiency${maxCombine>effCombine?', and Max Boards leaves more safe combine opportunities':''}.`
     };
   }
 
@@ -776,4 +1043,5 @@ document.querySelector('#solve').onclick=async()=>{
 });
 renderInventoryLike(document.querySelector('#leftoverPieces'),ans.rem,true);
 document.querySelector('#leftoverCard').hidden=false;
+renderCombineAdvisor(inv,ans);
 renderReshapeAdvisor(inv,ans)};

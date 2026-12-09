@@ -486,3 +486,26 @@
 .recommendation-note strong {
   color: var(--ink);
 }
+
+
+.combine-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.advisor-outcomes {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.combine-card .advisor-rank {
+  min-width: 76px;
+  text-align: right;
+}
+
+@media (max-width: 520px) {
+  .combine-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+}

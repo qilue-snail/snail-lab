@@ -51,6 +51,58 @@
 
           <div class="solver-layout">
             <div class="left-column">
+<section id="combineCard" class="fs-card combine-card" hidden>
+                <strong>Combine Advisor</strong>
+
+                <div class="advisor-summary combine-summary">
+                  <div>
+                    <span>Safe pairs</span>
+                    <strong id="combineSafeSummary"></strong>
+                  </div>
+                  <div>
+                    <span>Best first</span>
+                    <strong id="combineBestSummary"></strong>
+                  </div>
+                  <div>
+                    <span>Square cost</span>
+                    <strong id="combineCostSummary"></strong>
+                  </div>
+                </div>
+
+                <div class="advisor-section">
+                  <div class="advisor-heading">Safe pairs from leftovers</div>
+                  <div id="combinePriority" class="advisor-list"></div>
+                </div>
+
+                <div class="advisor-section">
+                  <div class="advisor-heading">Record your combine</div>
+
+                  <label class="reshape-pick">
+                    <span>Combine</span>
+                    <select id="combineSource"></select>
+                  </label>
+
+                  <label class="reshape-pick">
+                    <span>You got</span>
+                    <select id="combineResult"></select>
+                  </label>
+
+                  <button
+                    id="applyActualCombine"
+                    class="secondary fs-button small-action"
+                    type="button"
+                  >
+                    Apply result
+                  </button>
+
+                  <div
+                    id="combineActualResult"
+                    class="reshape-result"
+                    aria-live="polite"
+                  ></div>
+                </div>
+              </section>
+
 <section id="reshapeCard" class="fs-card reshape-card" hidden>
                 <strong>Reshape Advisor</strong>
 
