@@ -375,6 +375,22 @@ function reshapePriorityLabel(delta){
 }
 
 
+function combineDecision(candidate){
+  if(candidate.safePairs<=0){
+    return {label:'HOLD',reason:'These stones are used by the current carving plan.'};
+  }
+  if(candidate.loss===0){
+    return {label:'COMBINE',reason:'No square value is lost, and 2 pieces become 1.'};
+  }
+  if(candidate.loss===1){
+    return {label:'OPTIONAL',reason:'Safe for the displayed boards, but you lose 1 square. Do this mainly if you want fewer pieces.'};
+  }
+  return {
+    label:'SAVE',
+    reason:`Safe for the displayed boards, but you lose ${candidate.loss} squares. Saving is usually better unless you specifically need larger pieces.`
+  };
+}
+
 function renderCombineAdvisor(inv,ans){
   const card=document.querySelector('#combineCard');
   const rem=ans.rem;
@@ -389,40 +405,47 @@ function renderCombineAdvisor(inv,ans){
     const safePairs=Math.floor(rem[i]/2);
     const loss=combineAreaLoss(i);
 
-    return {
-      i,
-      totalPairs,
-      safePairs,
-      loss,
-      rule
-    };
+    return {i,totalPairs,safePairs,loss,rule};
   }).filter(Boolean);
 
-  const safeCandidates=allCandidates
-    .filter(c=>c.safePairs>0)
-    .sort((a,b)=>a.loss-b.loss || b.safePairs-a.safePairs || a.i-b.i);
+  allCandidates.forEach(c=>c.decision=combineDecision(c));
 
-  const safePairCount=safeCandidates.reduce((sum,c)=>sum+c.safePairs,0);
-  document.querySelector('#combineSafeSummary').textContent=
-    safePairCount ? `${safePairCount} pair${safePairCount===1?'':'s'}` : 'None';
+  const order={COMBINE:0,OPTIONAL:1,SAVE:2,HOLD:3};
+  allCandidates.sort((a,b)=>
+    order[a.decision.label]-order[b.decision.label] ||
+    a.loss-b.loss ||
+    b.safePairs-a.safePairs ||
+    a.i-b.i
+  );
 
-  const best=safeCandidates[0] || null;
-  document.querySelector('#combineBestSummary').textContent=
-    best ? TYPES[best.i].name : 'Hold';
+  const best=allCandidates[0] || null;
+  const title=document.querySelector('#combineRecommendationTitle');
+  const reason=document.querySelector('#combineRecommendationReason');
 
-  document.querySelector('#combineCostSummary').textContent=
-    best ? (best.loss===0 ? '0 squares' : `−${best.loss} square${best.loss===1?'':'s'}`) : '—';
+  if(!best){
+    title.textContent='No combine recommended';
+    reason.textContent='You do not currently have two identical stones that can be combined.';
+  }else if(best.decision.label==='COMBINE'){
+    title.textContent=`Yes — combine ${TYPES[best.i].name}`;
+    reason.textContent=best.decision.reason;
+  }else if(best.decision.label==='OPTIONAL'){
+    title.textContent=`Maybe — ${TYPES[best.i].name} is optional`;
+    reason.textContent=best.decision.reason;
+  }else{
+    title.textContent='Save your stones for now';
+    reason.textContent=best.decision.reason;
+  }
 
   const priority=document.querySelector('#combinePriority');
   priority.innerHTML='';
 
-  if(!safeCandidates.length){
+  if(!allCandidates.length){
     const empty=document.createElement('div');
     empty.className='fs-small';
-    empty.textContent='No identical pair is fully unused by the displayed boards.';
+    empty.textContent='No identical pairs available.';
     priority.appendChild(empty);
   }else{
-    safeCandidates.forEach((c,rank)=>{
+    allCandidates.forEach(c=>{
       const row=document.createElement('div');
       row.className='advisor-row';
 
@@ -435,22 +458,32 @@ function renderCombineAdvisor(inv,ans){
 
       const name=document.createElement('div');
       name.className='advisor-name';
-      name.textContent=`${TYPES[c.i].name} × ${c.safePairs*2}`;
+      name.textContent=`2 × ${TYPES[c.i].name}`;
+
+      const detail=document.createElement('div');
+      detail.className='combine-detail';
+
+      const safety=c.safePairs>0
+        ? 'Does not use stones from the displayed boards.'
+        : 'Would use stones needed by the displayed boards.';
+
+      const cost=c.loss===0
+        ? 'No square loss.'
+        : `Costs ${c.loss} square${c.loss===1?'':'s'} of total stone area.`;
+
+      detail.textContent=`${c.decision.reason} ${safety} ${cost}`;
 
       const outcomes=document.createElement('div');
       outcomes.className='advisor-outcomes';
       outcomes.textContent=combineOutcomeText(c.i);
 
-      main.append(name,outcomes);
+      main.append(name,detail,outcomes);
 
-      const rankEl=document.createElement('div');
-      rankEl.className='advisor-rank';
-      rankEl.textContent=
-        c.loss===0 ? 'No loss' :
-        c.loss===1 ? '−1 square' :
-        `−${c.loss} squares`;
+      const decision=document.createElement('div');
+      decision.className='combine-decision';
+      decision.textContent=c.decision.label;
 
-      row.append(mini,main,rankEl);
+      row.append(mini,main,decision);
       priority.appendChild(row);
     });
   }
@@ -458,25 +491,12 @@ function renderCombineAdvisor(inv,ans){
   const source=document.querySelector('#combineSource');
   source.innerHTML='';
 
-  allCandidates
-    .sort((a,b)=>{
-      const aSafe=a.safePairs>0 ? 0 : 1;
-      const bSafe=b.safePairs>0 ? 0 : 1;
-      return aSafe-bSafe || a.loss-b.loss || b.totalPairs-a.totalPairs || a.i-b.i;
-    })
-    .forEach((c,rank)=>{
-      const o=document.createElement('option');
-      o.value=c.i;
-
-      const safety=c.safePairs>0
-        ? `${c.safePairs} safe pair${c.safePairs===1?'':'s'}`
-        : 'uses planned pieces';
-
-      o.textContent=
-        `${rank===0 && c.safePairs>0 ? 'Recommended: ' : ''}${TYPES[c.i].name} (${safety})`;
-
-      source.appendChild(o);
-    });
+  allCandidates.forEach(c=>{
+    const o=document.createElement('option');
+    o.value=c.i;
+    o.textContent=`${c.decision.label}: ${TYPES[c.i].name}`;
+    source.appendChild(o);
+  });
 
   function refreshCombineOutcomes(){
     const from=Number(source.value);
